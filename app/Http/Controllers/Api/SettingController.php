@@ -25,7 +25,7 @@ class SettingController extends Controller
     {
         $settings = $this->settings->publicSettings();
 
-        return ApiResponse::success(
+        return response()->json(
             $settings->mapWithKeys(fn(Setting $s) => [$s->key => $s->cast_value])
         );
     }
