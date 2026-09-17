@@ -24,6 +24,20 @@ class SettingSeeder extends Seeder
                 'description' => 'Enables the "My Teamwork" feature.',
                 'is_public' => true,
             ],
+            [
+                'key' => 'skip_send_dynamics_otp',
+                'value' => 'false',
+                'type' => 'boolean',
+                'description' => 'Skips sending the dynamics OTP when set to true.',
+                'is_public' => false,
+            ],
+            [
+                'key' => 'my_motivations',
+                'value' => 'false',
+                'type' => 'boolean',
+                'description' => 'Enables the "My Motivations" feature.',
+                'is_public' => true,
+            ],
         ];
 
         foreach ($settings as $setting) {

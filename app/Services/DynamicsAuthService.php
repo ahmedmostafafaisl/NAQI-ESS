@@ -6,17 +6,22 @@ use Illuminate\Support\Facades\Log;
 
 use App\Models\DynamicsUser;
 use App\Repositories\Contracts\DynamicsUserRepositoryInterface;
+use App\Repositories\Contracts\SettingRepositoryInterface;
 use App\Services\Concerns\ResolvesDefaultOtp;
 
 class DynamicsAuthService
 {
     use ResolvesDefaultOtp;
 
+    /** Setting key toggling whether the OTP SMS is actually sent. Disabled (i.e. SMS IS sent) by default if the setting doesn't exist yet. */
+    protected const SKIP_SEND_OTP_SETTING_KEY = 'skip_send_dynamics_otp';
+
     public function __construct(
         protected Dynamics365Service $dynamics,
         protected TaqnyatService $taqnyat,
         protected DynamicsUserRepositoryInterface $dynamicsUsers,
         protected FirestoreService $firestore,
+        protected SettingRepositoryInterface $settings,
     ) {}
 
 
@@ -68,7 +73,10 @@ class DynamicsAuthService
         // through the exact same DynamicsLoginResource this method's caller
         // uses — one source of truth for the response shape, not two.
         cache()->put("dynamics_pending_login:{$email}", $result['raw'], $otpExpiresAt);
-        // return ['success' => true, 'error_code' => null, 'error' => null, 'raw' => $result['raw']];
+
+        if ($this->skipSendOtpEnabled()) {
+            return ['success' => true, 'error_code' => null, 'error' => null, 'raw' => $result['raw']];
+        }
 
         $sms = $this->taqnyat->sendOtp($result['mobile'], $otp, $this->resolveLocale($lang));
 
@@ -101,13 +109,24 @@ class DynamicsAuthService
         // window happens to be left on a real code. Still requires an
         // actual pending Dynamics session to exist below, though — it
         // only skips the SMS-code check.
-        $isDefaultOtp = $this->matchesDefaultOtp($otp) || $otp === config('otp.default_otp', 1598);
+        //
+        // Deliberately relies ONLY on matchesDefaultOtp() — that method is
+        // the single source of truth for the environment gate + timing-safe
+        // comparison. Adding `|| $otp === config('otp.default_otp', 1598)`
+        // here bypasses both of those guards and reintroduces a hardcoded
+        // "1598" fallback even when OTP_DEFAULT_CODE is unset. Don't.
+        $isDefaultOtp = $this->matchesDefaultOtp($otp);
+
+        // Outcome only — never log the submitted OTP itself, even at debug
+        // level. It's a live verification code (or the bypass code, if
+        // that's configured), not something that belongs in a log file.
         Log::debug('DynamicsAuthService::verifyOtp', [
             'email' => $email,
-            'otp' => $otp,
-            'isRealOtp' => $isRealOtp,
-            'isDefaultOtp' => $isDefaultOtp,
+            'has_pending_dynamics_user' => (bool) $dynamicsUser,
+            'is_real_otp' => $isRealOtp,
+            'is_default_otp' => $isDefaultOtp,
         ]);
+
         if (! $dynamicsUser || (! $isRealOtp && ! $isDefaultOtp)) {
             return $this->failure('invalid_otp');
         }
@@ -149,6 +168,10 @@ class DynamicsAuthService
         // Extend the cached session so it still lines up with the new OTP's expiry.
         cache()->put("dynamics_pending_login:{$email}", $pending, $otpExpiresAt);
 
+        if ($this->skipSendOtpEnabled()) {
+            return ['success' => true, 'error_code' => null, 'error' => null, 'mobile' => $dynamicsUser->mobile];
+        }
+
         $sms = $this->taqnyat->sendOtp($dynamicsUser->mobile, $otp, $this->resolveLocale($lang));
 
         if (! $sms['success']) {
@@ -169,6 +192,26 @@ class DynamicsAuthService
     protected function failure(string $code, ?string $detail = null): array
     {
         return ['success' => false, 'error_code' => $code, 'error' => $detail, 'raw' => null];
+    }
+
+    /**
+     * Whether the OTP SMS should actually be sent — a real Setting
+     * (admin-manageable, no deploy needed), not a config value, same
+     * pattern as AuthService::notifyOldDevicesEnabled(). Defaults to
+     * "yes, send it" if the setting doesn't exist yet — skipping delivery
+     * is something that has to be turned on deliberately, not a silent
+     * default.
+     *
+     * When enabled, the OTP/session/cache all still get created exactly as
+     * normal — only the actual Taqnyat API call is skipped. This is meant
+     * to pair with OTP_DEFAULT_CODE: with both set, the entire
+     * login -> verify cycle completes without ever touching Taqnyat.
+     */
+    protected function skipSendOtpEnabled(): bool
+    {
+        $setting = $this->settings->findByKey(self::SKIP_SEND_OTP_SETTING_KEY);
+
+        return $setting ? (bool) $setting->cast_value : false;
     }
 
     protected function generateOtp(): string

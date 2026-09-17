@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\DynamicsUser;
 use App\Models\User;
 use App\Notifications\GeneralNotification;
 use App\Repositories\Contracts\NotificationRepositoryInterface;
@@ -45,6 +46,12 @@ class NotificationService
     public function unreadCountFor(Model $notifiable): int
     {
         return $this->notificationFeed->unreadCountFor($notifiable);
+    }
+
+    /** Plain read, no side effects — doesn't mark as read, unlike markAsReadFor(). */
+    public function findFor(Model $notifiable, string $id): DatabaseNotification
+    {
+        return $this->notificationFeed->findForOrFail($notifiable, $id);
     }
 
     public function markAsReadFor(Model $notifiable, string $id): void
@@ -113,6 +120,28 @@ class NotificationService
     public function notifyTokens(array $tokens, string $title, string $body, array $data = []): array
     {
         return $this->fcm->sendToTokens($tokens, $title, $body, $data);
+    }
+
+    /**
+     * Writes an in-app record for a DynamicsUser (readable later via the
+     * generic feed methods below — DynamicsUser uses Notifiable, same as
+     * User) AND pushes via FCM to its device_token. Deliberately separate
+     * from notifyUsers(): that method resolves push tokens through
+     * FcmService::sendToUsers(), which expects User::fcm_token — a
+     * DynamicsUser's token lives in a differently-named column
+     * (device_token), so it goes through the raw-token push path instead.
+     *
+     * @return array{success:int, failure:int, invalid_tokens:string[]}
+     */
+    public function notifyDynamicsUser(DynamicsUser $dynamicsUser, string $title, string $body, string $category = 'system', array $data = []): array
+    {
+        NotificationFacade::send($dynamicsUser, new GeneralNotification($title, $body, $category, $data));
+
+        if (! $dynamicsUser->device_token) {
+            return ['success' => 0, 'failure' => 0, 'invalid_tokens' => []];
+        }
+
+        return $this->fcm->sendToTokens([$dynamicsUser->device_token], $title, $body, array_merge($data, ['category' => $category]));
     }
 
     /** Common cycle: employee action -> notify admins, admin decision -> notify employee. */

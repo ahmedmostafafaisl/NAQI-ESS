@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DynamicsController;
 use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\DynamicsNotificationController;
 use App\Http\Controllers\Api\PushBroadcastController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\System\SystemHealthController;
@@ -69,6 +70,17 @@ Route::prefix('v1')->group(function () {
         Route::post('push/send-to-tokens', [PushBroadcastController::class, 'sendToTokens'])
             ->middleware('permission:notifications.send')
             ->middleware('throttle:20,1');
+        Route::post('push/send-to-dynamics-user', [PushBroadcastController::class, 'sendToDynamicsUser'])
+            ->middleware('permission:notifications.send')
+            ->middleware('throttle:20,1');
+
+        // Read-only access to a Dynamics user's notifications, scoped by
+        // email (Dynamics users don't hold a Sanctum session with this
+        // app) — same permission gate as the send endpoints above.
+        Route::prefix('dynamics/notifications')->middleware('permission:notifications.send')->group(function () {
+            Route::get('/', [DynamicsNotificationController::class, 'index'])->middleware('throttle:30,1');
+            Route::get('{id}', [DynamicsNotificationController::class, 'show'])->middleware('throttle:30,1');
+        });
 
         Route::prefix('settings')->group(function () {
             Route::get('/', [SettingController::class, 'index'])->middleware('permission:settings.view');
