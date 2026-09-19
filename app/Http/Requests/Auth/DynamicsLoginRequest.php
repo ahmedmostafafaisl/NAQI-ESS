@@ -22,6 +22,8 @@ class DynamicsLoginRequest extends FormRequest
             'app_version' => ['nullable', 'string'],
             'device_platform' => ['nullable', 'string', 'in:android,ios'],
             'resource' => ['nullable', 'url'],
+            'version' => ['nullable', 'string'],
+            'mobile' => ['nullable', 'string'],
         ];
     }
 }

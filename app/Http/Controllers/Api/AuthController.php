@@ -27,6 +27,7 @@ use App\Services\TaqnyatService;
 use App\Services\UserService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class AuthController extends Controller
 {
@@ -219,8 +220,8 @@ class AuthController extends Controller
             deviceToken: $request->validated('device_token'),
             deviceId: $request->validated('device_id'),
             lang: $request->validated('lang'),
-            appVersion: $request->validated('app_version'),
-            devicePlatform: $request->validated('device_platform'),
+            appVersion: $request->validated('version'),
+            devicePlatform: $request->validated('mobile'),
             resource: $request->validated('resource')
         );
 

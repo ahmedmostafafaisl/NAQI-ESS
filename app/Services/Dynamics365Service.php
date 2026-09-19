@@ -170,11 +170,7 @@ class Dynamics365Service
         $buffer = (int) config('services.dynamics365.token_expiry_buffer', 60);
         $ttl = max(30, $expiresIn - $buffer); // never cache for less than 30s
 
-        Log::info('Dynamics365: access token obtained successfully', [
-            'token_type' => $body['token_type'] ?? null,
-            'expires_in' => $expiresIn,
-            'cached_for_seconds' => $ttl,
-        ]);
+
 
         return [
             'success' => true,
@@ -278,7 +274,7 @@ class Dynamics365Service
         }
 
         $body = $result['body'];
-
+        // Log the raw response for debugging purposes
         // Transport succeeded (HTTP 200) but Dynamics itself may still report
         // a logical failure (e.g. wrong password) via Status/Error/Code.
         // Prefer whatever Dynamics itself says here — Error is the primary
@@ -290,11 +286,12 @@ class Dynamics365Service
         }
 
         $data = $body['Data'] ?? [];
-
+        $mobile_version_err = (bool) ($body['MobileVersionErr'] ?? false);
         return [
             'success' => true,
             'error' => null,
             'code' => $body['Code'] ?? 200,
+            'mobile_version_err' => $mobile_version_err,
             'token' => $data['Token'] ?? null,
             'worker' => $data['Worker'] ?? null,
             'mobile' => $data['Mobile'] ?: null,

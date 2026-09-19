@@ -43,7 +43,6 @@ class TaqnyatService
         $body = $response->json() ?? [];
 
         if ($response->failed()) {
-            Log::error('Taqnyat: SMS send failed', ['mobile' => $recipient, 'status' => $response->status(), 'body' => $body]);
 
             return [
                 'success' => false,
