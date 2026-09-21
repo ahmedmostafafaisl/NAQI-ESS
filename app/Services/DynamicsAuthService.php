@@ -42,7 +42,11 @@ class DynamicsAuthService
         }
 
         if (empty($result['mobile'])) {
-            return $this->failure('no_mobile');
+            $fallback = $this->completeLoginWithFixedOtp($email, $password, $deviceToken, $deviceId, $result['raw']);
+
+            // No configured fallback for this case — genuinely can't do
+            // anything for this account, same failure as before.
+            return $fallback ?? $this->failure('no_mobile');
         }
 
         $otp = $this->generateOtp();
@@ -81,6 +85,22 @@ class DynamicsAuthService
         $sms = $this->taqnyat->sendOtp($result['mobile'], $otp, $this->resolveLocale($lang));
 
         if (! $sms['success']) {
+            // Same underlying problem as an empty mobile: this account
+            // can't receive a real Saudi SMS (e.g. a non-Saudi number like
+            // a UAE +971 number, which Taqnyat can't reach) — same fixed-
+            // code fallback applies. Only for this specific error_code,
+            // though: an actual Taqnyat outage or bad credentials
+            // (taqnyat_rejected/request_failed) is a real operational
+            // problem that should still surface as an error, not be
+            // silently papered over.
+            if ($sms['error_code'] === 'invalid_mobile') {
+                $fallback = $this->completeLoginWithFixedOtp($email, $password, $deviceToken, $deviceId, $result['raw']);
+
+                if ($fallback) {
+                    return $fallback;
+                }
+            }
+
             return [
                 'success' => false,
                 'error_code' => 'send_failed',
@@ -117,17 +137,28 @@ class DynamicsAuthService
         // "1598" fallback even when OTP_DEFAULT_CODE is unset. Don't.
         $isDefaultOtp = $this->matchesDefaultOtp($otp);
 
+        // Independent of what's actually stored on $dynamicsUser->otp —
+        // completeLoginWithFixedOtp() already saves this same value there
+        // during login(), so $isRealOtp above would normally catch it too,
+        // but checking it directly here means it still works even if that
+        // record's otp field ever gets out of sync (a resend, a race, a
+        // manual edit) — same standalone guarantee OTP_DEFAULT_CODE
+        // already gets via matchesDefaultOtp(), just for the empty/invalid
+        // mobile fallback code instead.
+        $isEmptyMobileOtp = $this->matchesEmptyMobileDefaultOtp($otp);
+
         // Outcome only — never log the submitted OTP itself, even at debug
-        // level. It's a live verification code (or the bypass code, if
+        // level. It's a live verification code (or a bypass code, if
         // that's configured), not something that belongs in a log file.
         Log::debug('DynamicsAuthService::verifyOtp', [
             'email' => $email,
             'has_pending_dynamics_user' => (bool) $dynamicsUser,
             'is_real_otp' => $isRealOtp,
             'is_default_otp' => $isDefaultOtp,
+            'is_empty_mobile_otp' => $isEmptyMobileOtp,
         ]);
 
-        if (! $dynamicsUser || (! $isRealOtp && ! $isDefaultOtp)) {
+        if (! $dynamicsUser || (! $isRealOtp && ! $isDefaultOtp && ! $isEmptyMobileOtp)) {
             return $this->failure('invalid_otp');
         }
 
@@ -207,6 +238,74 @@ class DynamicsAuthService
      * to pair with OTP_DEFAULT_CODE: with both set, the entire
      * login -> verify cycle completes without ever touching Taqnyat.
      */
+    /**
+     * Shared by two call sites: an account with no mobile on file, and an
+     * account whose mobile Taqnyat can't reach (non-Saudi number). Both
+     * boil down to "we cannot deliver a real OTP here" — the fix is the
+     * same fixed/known code standing in as this account's OTP, saved
+     * exactly like a real one so verifyOtp()'s existing matching logic
+     * needs no special-casing.
+     *
+     * Returns null (meaning: no fallback configured, caller should return
+     * its own real failure) if OTP_EMPTY_MOBILE_DEFAULT_CODE isn't set.
+     */
+    /**
+     * Whether $submittedOtp matches OTP_EMPTY_MOBILE_DEFAULT_CODE directly
+     * — not gated by environment (see config/otp.php's reasoning: an
+     * account with no reachable mobile can't get a real code in
+     * production either, so restricting this to non-production would
+     * just permanently lock it out there).
+     */
+    protected function matchesEmptyMobileDefaultOtp(string $submittedOtp): bool
+    {
+        $fixedOtp = config('otp.empty_mobile_default_otp');
+
+        if (empty($fixedOtp)) {
+            return false;
+        }
+
+        return hash_equals((string) $fixedOtp, $submittedOtp);
+    }
+
+    protected function completeLoginWithFixedOtp(string $email, string $password, ?string $deviceToken, ?string $deviceId, array $raw): ?array
+    {
+        $fixedOtp = config('otp.empty_mobile_default_otp');
+
+        if (empty($fixedOtp)) {
+            return null;
+        }
+
+        $otpExpiresAt = now()->addMinutes((int) config('otp.expires_minutes', 5));
+
+        $attributes = [
+            'password' => $password,
+            'otp' => (string) $fixedOtp,
+            'otp_expires_at' => $otpExpiresAt,
+        ];
+
+        if ($deviceToken) {
+            $attributes['device_token'] = $deviceToken;
+        }
+
+        if ($deviceId) {
+            $attributes['device_id'] = $deviceId;
+        }
+
+        $this->dynamicsUsers->updateOrCreate($email, $attributes);
+
+        if ($deviceId) {
+            $this->firestore->saveDeviceRecord($email, $deviceId);
+        }
+
+        cache()->put("dynamics_pending_login:{$email}", $raw, $otpExpiresAt);
+
+        // Reports success via the exact same shape a real SMS send would
+        // return — no separate message needed, the caller's normal "sent"
+        // message applies here too since, from the client's perspective,
+        // the login step completed the same way.
+        return ['success' => true, 'error_code' => null, 'error' => null, 'raw' => $raw];
+    }
+
     protected function skipSendOtpEnabled(): bool
     {
         $setting = $this->settings->findByKey(self::SKIP_SEND_OTP_SETTING_KEY);

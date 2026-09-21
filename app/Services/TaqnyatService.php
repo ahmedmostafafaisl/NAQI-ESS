@@ -16,14 +16,19 @@ class TaqnyatService
     }
 
     /**
-     * @return array{success:bool, error:?string, raw:array}
+     * @return array{success:bool, error:?string, error_code:?string, raw:array}
      */
     public function sendSms(string $mobile, string $message): array
     {
         $recipient = $this->normalizeSaudiMobile($mobile);
 
         if (! $recipient) {
-            return ['success' => false, 'error' => "Invalid mobile number: {$mobile}", 'raw' => []];
+            return [
+                'success' => false,
+                'error' => "Invalid mobile number: {$mobile}",
+                'error_code' => 'invalid_mobile',
+                'raw' => [],
+            ];
         }
 
         try {
@@ -37,21 +42,26 @@ class TaqnyatService
         } catch (\Throwable $e) {
             Log::error('Taqnyat: SMS request threw an exception', ['mobile' => $recipient, 'error' => $e->getMessage()]);
 
-            return ['success' => false, 'error' => 'Could not reach Taqnyat: ' . $e->getMessage(), 'raw' => []];
+            return [
+                'success' => false,
+                'error' => 'Could not reach Taqnyat: ' . $e->getMessage(),
+                'error_code' => 'request_failed',
+                'raw' => [],
+            ];
         }
 
         $body = $response->json() ?? [];
 
         if ($response->failed()) {
-
             return [
                 'success' => false,
                 'error' => $body['message'] ?? $body['error'] ?? "Taqnyat rejected the request (HTTP {$response->status()}).",
+                'error_code' => 'taqnyat_rejected',
                 'raw' => $body,
             ];
         }
 
-        return ['success' => true, 'error' => null, 'raw' => $body];
+        return ['success' => true, 'error' => null, 'error_code' => null, 'raw' => $body];
     }
 
     /**

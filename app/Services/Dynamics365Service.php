@@ -260,7 +260,7 @@ class Dynamics365Service
     ): array {
         $result = $this->callService('INDXNaqiEssAuthSvc', 'Login', [
             '_contract' => [
-                'lang' => $lang ?? config('services.dynamics365.default_lang'),
+                'lang' => $lang ?: config('services.dynamics365.default_lang'),
                 'Email' => $email,
                 'Password' => $password,
                 'DeviceToken' => $deviceToken,
