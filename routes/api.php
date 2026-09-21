@@ -79,7 +79,12 @@ Route::prefix('v1')->group(function () {
         // app) — same permission gate as the send endpoints above.
         Route::prefix('dynamics/notifications')->middleware('permission:notifications.send')->group(function () {
             Route::get('/', [DynamicsNotificationController::class, 'index'])->middleware('throttle:30,1');
+            // Registered BEFORE {id} below — GET/POST {id}... routes are
+            // wildcards and would otherwise swallow the literal "read-all"
+            // path as if it were an id. Route order matters here.
+            Route::post('read-all', [DynamicsNotificationController::class, 'markAllAsRead'])->middleware('throttle:30,1');
             Route::get('{id}', [DynamicsNotificationController::class, 'show'])->middleware('throttle:30,1');
+            Route::post('{id}/read', [DynamicsNotificationController::class, 'markAsRead'])->middleware('throttle:30,1');
         });
 
         Route::prefix('settings')->group(function () {

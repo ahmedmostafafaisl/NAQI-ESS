@@ -50,14 +50,14 @@ class FcmService
      * Not tied to any User record — used for the "paste tokens directly" scenario.
      *
      * @param  string[]  $tokens
-     * @return array{success:int, failure:int, invalid_tokens:string[]}
+     * @return array{success:int, failure:int, invalid_tokens:string[], failure_reasons:array}
      */
     public function sendToTokens(array $tokens, string $title, string $body, array $data = []): array
     {
         $tokens = array_values(array_unique(array_filter($tokens)));
 
         if (empty($tokens)) {
-            return ['success' => 0, 'failure' => 0, 'invalid_tokens' => []];
+            return ['success' => 0, 'failure' => 0, 'invalid_tokens' => [], 'failure_reasons' => []];
         }
 
         // FCM's multicast endpoint accepts at most 500 tokens per request.
@@ -66,6 +66,7 @@ class FcmService
         $success = 0;
         $failure = 0;
         $invalidTokens = [];
+        $failureReasons = [];
 
         foreach ($chunks as $chunk) {
             $message = CloudMessage::new()
@@ -82,16 +83,42 @@ class FcmService
                 foreach ($report->invalidTokens() as $invalidToken) {
                     $invalidTokens[] = $invalidToken;
                 }
+
+                // invalidTokens() above only covers ONE specific failure
+                // class (dead/unregistered tokens). Everything else — a
+                // sender ID mismatch (the token was registered under a
+                // DIFFERENT Firebase project than this backend's service
+                // account, a very common real cause), quota limits, a
+                // malformed message — was previously just counted and the
+                // actual reason discarded. Capture it here instead.
+                //
+                // NOTE: SendReport's exact API can vary slightly by
+                // kreait/firebase-php version — verify error()/target()
+                // exist on your installed version if this doesn't populate.
+                foreach ($report->failures() as $sendReport) {
+                    $error = method_exists($sendReport, 'error') ? $sendReport->error() : null;
+
+                    $failureReasons[] = [
+                        'target' => method_exists($sendReport, 'target') ? (string) $sendReport->target() : null,
+                        'reason' => $error?->getMessage() ?? 'Unknown failure (SendReport had no error() detail).',
+                    ];
+                }
             } catch (\Throwable $e) {
                 Log::error('FCM multicast send failed', ['error' => $e->getMessage()]);
                 $failure += count($chunk);
+                $failureReasons[] = ['target' => null, 'reason' => $e->getMessage()];
             }
+        }
+
+        if (! empty($failureReasons)) {
+            Log::warning('FCM: some sends failed', ['failure_reasons' => $failureReasons]);
         }
 
         return [
             'success' => $success,
             'failure' => $failure,
             'invalid_tokens' => $invalidTokens,
+            'failure_reasons' => $failureReasons,
         ];
     }
 }

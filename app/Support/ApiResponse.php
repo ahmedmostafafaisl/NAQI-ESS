@@ -6,26 +6,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/**
- * Standard API response shapes, used across every module (current and future)
- * so every paginated endpoint in the app returns the exact same structure:
- *
- *   {
- *     "success": true,
- *     "message": "",
- *     "data": [ ... ],
- *     "pagination": {
- *       "current_page": 1,
- *       "total_pages": 20,
- *       "per_page": 20,
- *       "total_items": 387
- *     }
- *   }
- *
- * Incoming requests control paging via `current_page` and `per_page` query/body
- * params (not Laravel's default `page`) — see perPage() and the pageName used
- * when calling ->paginate() in each controller.
- */
+
 class ApiResponse
 {
     public const PAGE_NAME = 'current_page';
@@ -39,9 +20,9 @@ class ApiResponse
     }
 
     /** Wrap a paginator into the standard { success, data, pagination } shape. */
-    public static function paginated(LengthAwarePaginator $paginator, string $message = '', int $code = 200): JsonResponse
+    public static function paginated(LengthAwarePaginator $paginator, string $message = '', int $code = 200, array $extra = []): JsonResponse
     {
-        return response()->json([
+        return response()->json(array_merge([
             'success' => true,
             'message' => $message,
             'data' => $paginator->items(),
@@ -51,7 +32,7 @@ class ApiResponse
                 'per_page' => $paginator->perPage(),
                 'total_items' => $paginator->total(),
             ],
-        ], $code);
+        ], $extra), $code);
     }
 
     /** Standard non-paginated success response, for consistency alongside paginated(). */

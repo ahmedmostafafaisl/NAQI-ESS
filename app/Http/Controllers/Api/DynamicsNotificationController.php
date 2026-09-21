@@ -13,14 +13,7 @@ use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Notifications\DatabaseNotification;
 
-/**
- * Read-only access to notifications sent to a DynamicsUser (via
- * PushBroadcastController::sendToDynamicsUser()) — scoped by email since
- * Dynamics users don't hold a Sanctum session with this app. Reuses the
- * exact same NotificationService feed methods the local Api\NotificationController
- * uses for authenticated Users; DynamicsUser uses Notifiable too, so
- * nothing about the underlying feed logic needed to change.
- */
+
 class DynamicsNotificationController extends Controller
 {
     public function __construct(
@@ -44,7 +37,13 @@ class DynamicsNotificationController extends Controller
             pageName: ApiResponse::PAGE_NAME,
         );
 
-        return ApiResponse::paginated($feed->through(fn(DatabaseNotification $n) => new NotificationResource($n)));
+        // unread_count returned as an extra top-level key on this same
+        // response, deliberately NOT a separate /unread-count endpoint —
+        // one call gets both the page of notifications and the count.
+        return ApiResponse::paginated(
+            $feed->through(fn(DatabaseNotification $n) => new NotificationResource($n)),
+            extra: ['unread_count' => $this->notifications->unreadCountFor($dynamicsUser)],
+        );
     }
 
     public function show(ShowDynamicsNotificationRequest $request, string $id): JsonResponse
@@ -62,6 +61,35 @@ class DynamicsNotificationController extends Controller
         $notification = $this->notifications->findFor($dynamicsUser, $id);
 
         return ApiResponse::success(new NotificationResource($notification));
+    }
+
+    public function markAsRead(ShowDynamicsNotificationRequest $request, string $id): JsonResponse
+    {
+        $dynamicsUser = $this->resolveDynamicsUser($request->validated('email'));
+
+        if ($dynamicsUser instanceof JsonResponse) {
+            return $dynamicsUser;
+        }
+
+        // markAsReadFor() itself calls findForOrFail() internally, so this
+        // 404s the same way show()/findFor() does if $id doesn't belong to
+        // this specific $dynamicsUser.
+        $this->notifications->markAsReadFor($dynamicsUser, $id);
+
+        return ApiResponse::success([], 'Marked as read.');
+    }
+
+    public function markAllAsRead(ShowDynamicsNotificationRequest $request): JsonResponse
+    {
+        $dynamicsUser = $this->resolveDynamicsUser($request->validated('email'));
+
+        if ($dynamicsUser instanceof JsonResponse) {
+            return $dynamicsUser;
+        }
+
+        $this->notifications->markAllAsReadFor($dynamicsUser);
+
+        return ApiResponse::success([], 'All notifications marked as read.');
     }
 
     protected function resolveDynamicsUser(string $email): JsonResponse|DynamicsUser
