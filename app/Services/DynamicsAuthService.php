@@ -41,8 +41,10 @@ class DynamicsAuthService
             return $this->failure('dynamics_rejected', $result['error']);
         }
 
+        $session = $this->sessionAttributes($result);
+
         if (empty($result['mobile'])) {
-            $fallback = $this->completeLoginWithFixedOtp($email, $password, $deviceToken, $deviceId, $result['raw']);
+            $fallback = $this->completeLoginWithFixedOtp($email, $password, $deviceToken, $deviceId, $result['raw'], $session);
 
             // No configured fallback for this case — genuinely can't do
             // anything for this account, same failure as before.
@@ -57,7 +59,7 @@ class DynamicsAuthService
             'mobile' => $result['mobile'],
             'otp' => $otp,
             'otp_expires_at' => $otpExpiresAt,
-        ];
+        ] + $session;
 
         if ($deviceToken) {
             $attributes['device_token'] = $deviceToken;
@@ -94,7 +96,7 @@ class DynamicsAuthService
             // problem that should still surface as an error, not be
             // silently papered over.
             if ($sms['error_code'] === 'invalid_mobile') {
-                $fallback = $this->completeLoginWithFixedOtp($email, $password, $deviceToken, $deviceId, $result['raw']);
+                $fallback = $this->completeLoginWithFixedOtp($email, $password, $deviceToken, $deviceId, $result['raw'], $session);
 
                 if ($fallback) {
                     return $fallback;
@@ -267,7 +269,28 @@ class DynamicsAuthService
         return hash_equals((string) $fixedOtp, $submittedOtp);
     }
 
-    protected function completeLoginWithFixedOtp(string $email, string $password, ?string $deviceToken, ?string $deviceId, array $raw): ?array
+    /**
+     * Identity recorded at every successful Dynamics login, used by the
+     * local-DB endpoints (incentives) to scope data to this employee:
+     * personnel_number = Data.Worker; the session token is stored only as
+     * a sha256 hash. A new login replaces it (latest session wins).
+     */
+    public static function sessionAttributes(array $loginResult): array
+    {
+        $attributes = ['dynamics_session_at' => now()];
+
+        if (! empty($loginResult['worker'])) {
+            $attributes['personnel_number'] = mb_strtoupper(trim((string) $loginResult['worker']));
+        }
+
+        if (! empty($loginResult['token'])) {
+            $attributes['dynamics_token_hash'] = hash('sha256', (string) $loginResult['token']);
+        }
+
+        return $attributes;
+    }
+
+    protected function completeLoginWithFixedOtp(string $email, string $password, ?string $deviceToken, ?string $deviceId, array $raw, array $session = []): ?array
     {
         $fixedOtp = config('otp.empty_mobile_default_otp');
 
@@ -281,7 +304,7 @@ class DynamicsAuthService
             'password' => $password,
             'otp' => (string) $fixedOtp,
             'otp_expires_at' => $otpExpiresAt,
-        ];
+        ] + $session;
 
         if ($deviceToken) {
             $attributes['device_token'] = $deviceToken;

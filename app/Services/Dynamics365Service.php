@@ -252,7 +252,10 @@ class Dynamics365Service
         string $email,
         string $password,
         string $deviceToken = '',
-        string $lang = '',
+        // Nullable: every caller passes the request's optional `lang`, which
+        // is null when the app omits it — a non-nullable string here made
+        // dynamics-login and home-page throw a 500 TypeError in that case.
+        ?string $lang = '',
         ?string $deviceId = null,
         string $appVersion = '',
         string $devicePlatform = '',

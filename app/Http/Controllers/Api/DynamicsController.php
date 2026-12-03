@@ -17,6 +17,7 @@ use App\Http\Resources\TeamMembersResource;
 use App\Http\Resources\WorkerDirectoryEntryResource;
 use App\Models\DynamicsUser;
 use App\Services\Dynamics365Service;
+use App\Services\DynamicsAuthService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -117,7 +118,9 @@ class DynamicsController extends Controller
             return ApiResponse::error($loginResult['error'], 401);
         }
 
-        $attributes = ['password' => $request->validated('password')];
+        // Same identity bookkeeping as auth/dynamics-login, so a session
+        // started here can also read the local incentives endpoints.
+        $attributes = ['password' => $request->validated('password')] + DynamicsAuthService::sessionAttributes($loginResult);
         if ($request->filled('device_token')) {
             $attributes['device_token'] = $request->validated('device_token');
         }

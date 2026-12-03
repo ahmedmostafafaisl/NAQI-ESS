@@ -105,6 +105,28 @@ return [
         // automatic just because FCM push already works.
         'device_collection' => env('FIRESTORE_DEVICE_COLLECTION', 'dynamics_device_registrations'),
     ],
+    /*
+    | Naqi Reporting Platform — Incentives Integrations API v1.1
+    | Server-to-server only: the key lives here and NEVER reaches the mobile
+    | app. The app reads incentives from our own DB (filled by the
+    | naqi-incentives:sync command), as the integration guide requires.
+    */
+    'naqi_incentives' => [
+        'base_url' => env('NAQI_INCENTIVES_API_URL', 'https://reports.naqi.sa/api/integrations/v1'),
+        'api_key' => env('NAQI_INCENTIVES_API_KEY'),
+        // First read of a month after a new data version takes 3.5–14s per the guide.
+        'timeout' => (int) env('NAQI_INCENTIVES_TIMEOUT', 60),
+        'connect_timeout' => (int) env('NAQI_INCENTIVES_CONNECT_TIMEOUT', 10),
+        // Retries happen ONLY on 429/503, honouring Retry-After.
+        'max_retries' => (int) env('NAQI_INCENTIVES_MAX_RETRIES', 4),
+        'max_retry_wait_seconds' => (int) env('NAQI_INCENTIVES_MAX_RETRY_WAIT', 60),
+        'page_limit' => 5000,
+        'week_start' => env('NAQI_INCENTIVES_WEEK_START', 'sunday'),
+        // Activity scopes synced: field technicians and customer service.
+        'actor_scopes' => env('NAQI_INCENTIVES_ACTOR_SCOPES', 'field,customer_service'),
+        'timezone' => 'Asia/Riyadh',
+    ],
+
     'otp' => [
         'length' => env('OTP_LENGTH', 4),
         'expires_minutes' => env('OTP_EXPIRES_MINUTES', 5),

@@ -2,10 +2,12 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DynamicsController;
+use App\Http\Controllers\Api\DynamicsIncentivesController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\DynamicsNotificationController;
 use App\Http\Controllers\Api\PushBroadcastController;
 use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\Api\System\NaqiIncentivesAdminController;
 use App\Http\Controllers\Api\System\SystemHealthController;
 use Illuminate\Support\Facades\Route;
 
@@ -44,6 +46,17 @@ Route::prefix('v1')->group(function () {
         Route::post('vacations', [DynamicsController::class, 'createVacation'])->middleware('throttle:10,1');
         Route::post('vacations/cancel', [DynamicsController::class, 'cancelVacation'])->middleware('throttle:10,1');
         Route::post('excuse-types', [DynamicsController::class, 'excuseTypes'])->middleware('throttle:20,1');
+
+        // My Incentives — read from our local copy of the Naqi Reporting
+        // Platform data (synced by `naqi-incentives:sync`), scoped to the
+        // caller's own personnel number. Same email + token body as above.
+        Route::prefix('incentives')->middleware('throttle:30,1')->group(function () {
+            Route::post('/', [DynamicsIncentivesController::class, 'index']);
+            Route::post('months', [DynamicsIncentivesController::class, 'months']);
+            Route::post('detail', [DynamicsIncentivesController::class, 'show']);
+            Route::post('activity', [DynamicsIncentivesController::class, 'activity']);
+            Route::post('schema', [DynamicsIncentivesController::class, 'schema']);
+        });
     });
 
     Route::middleware('auth:sanctum')->group(function () {
@@ -96,6 +109,15 @@ Route::prefix('v1')->group(function () {
         });
 
         Route::middleware('auth:sanctum')->get('/admin/system/config-health', [SystemHealthController::class, 'configHealth']);
+
+        // Naqi Incentives integration — super-admin only.
+        Route::prefix('admin/incentives')->middleware(['auth:sanctum', 'role:super-admin'])->group(function () {
+            Route::get('ping', [NaqiIncentivesAdminController::class, 'ping']);
+            Route::get('status', [NaqiIncentivesAdminController::class, 'status']);
+            Route::post('sync', [NaqiIncentivesAdminController::class, 'sync'])->middleware('throttle:6,1');
+            Route::get('facets', [NaqiIncentivesAdminController::class, 'facets']);
+            Route::get('employees/{personnelNumber}', [NaqiIncentivesAdminController::class, 'employee']);
+        });
     });
 });
 
